@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- GlassKit 用 view tag 保存样式规格与着色角色，避免额外成员变量 -->
+    <item name="tag_spec" type="id" />
+    <item name="tag_role" type="id" />
+    <item name="tag_shadow" type="id" />
+</resources>

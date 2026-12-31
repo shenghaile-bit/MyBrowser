@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme.Base" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorAccent">@color/accent_default</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <!-- 关闭系统 Force Dark，避免浅色界面 / 网页被系统自动反转成深色 -->
+        <item name="android:forceDarkAllowed">false</item>
+        <!-- 全局字体：微软雅黑（设备无此字体且未内嵌字体文件时由系统回退） -->
+        <item name="android:fontFamily">Microsoft YaHei</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Activity</item>
+    </style>
+
+    <style name="AppTheme" parent="AppTheme.Base" />
+</resources>

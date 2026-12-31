@@ -1,0 +1,10 @@
+# Gradle / Android 构建产物
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+
+# 重复的压缩包（安装包本身已在仓库中保留为 MyBrowser-preview.apk）
+*.zip

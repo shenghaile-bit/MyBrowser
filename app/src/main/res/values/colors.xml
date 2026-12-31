@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 白为主、蓝为辅的默认配色 -->
+    <color name="window_bg">#EEF3FD</color>
+    <color name="accent_default">#2F6BFF</color>
+</resources>

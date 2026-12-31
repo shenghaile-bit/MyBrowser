@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 8.0+：关闭点击/聚焦组件时系统绘制的默认焦点白框 -->
+    <style name="AppTheme" parent="AppTheme.Base">
+        <item name="android:defaultFocusHighlightEnabled">false</item>
+    </style>
+</resources>
