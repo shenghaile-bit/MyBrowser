@@ -1,11 +1,17 @@
 # MyBrowser 2.5beta4（预览版）
 
+[![下载 APK](https://img.shields.io/badge/⬇_直接下载-MyBrowser--preview.apk-2f81f7?style=for-the-badge&logo=android)](https://github.com/shenghaile-bit/MyBrowser/releases/latest/download/MyBrowser-preview.apk)
+[![Release](https://img.shields.io/github/v/release/shenghaile-bit/MyBrowser?include_prereleases&style=for-the-badge)](https://github.com/shenghaile-bit/MyBrowser/releases)
+
+> **📦 安装包下载**：[点此下载 MyBrowser-preview.apk](https://github.com/shenghaile-bit/MyBrowser/releases/latest/download/MyBrowser-preview.apk)（2.5beta4 / versionCode 13，debug 签名，Android 7.0+ 直接安装）
+> ｜ [查看全部版本与更新说明](https://github.com/shenghaile-bit/MyBrowser/releases)
+
 基于系统 Chrome WebView 内核的极简浏览器，界面全部使用
 **[LiquidGlass for Android](https://github.com/QWEA0/Liquid-Glass-Android)**（`com.github.QWEA0:liquidglass:v2.0.11`，MIT）玻璃组件，
 默认配色为**白色为主、蓝色为辅**，支持莫奈取色（默认蓝白 / 系统壁纸 / 照片底页 / 自定义图片 / 手动调色板 / 网站图标）、
 可调玻璃参数、照片底页、多标签并行、账户与云同步预留，并内置**地址栏式极简液态玻璃视频播放器**。
 
-- 成品：`MyBrowser-preview.apk`（debug 签名，可直接安装到 Android 7.0+ 设备）
+- 成品：`MyBrowser-preview.apk`（已作为 Release 附件发布，可直接下载安装到 Android 7.0+ 设备）
 - 界面预览：`MyBrowser-preview.png`（10 张 2.5beta4 拼图，含播放器与播放器设置）
 - 包名：`com.mybrowser`　版本：**`2.5beta4`**（versionCode 13）　minSdk 24 / targetSdk 36　WebView 内核（跟随系统 Chrome）
 
