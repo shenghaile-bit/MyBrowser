@@ -238,8 +238,9 @@ public final class Sheets {
         iwlp.topMargin = Ui.dp(c, 8);
         root.addView(inputWrap, iwlp);
 
-        // 最近浏览：直接集成在工具箱里（单行紧凑排列），点一条即可回到该页面
-        List<HistoryStore.Visit> recentVisits = a.history() == null ? null : a.history().visits();
+        // 最近浏览：直接集成在工具箱里（单行紧凑排列），点一条即可回到该页面；无痕模式下不显示历史
+        List<HistoryStore.Visit> recentVisits = a.isPrivateMode() || a.history() == null
+                ? null : a.history().visits();
         if (recentVisits != null && !recentVisits.isEmpty()) {
             LinearLayout recentLine = Ui.row(c);
             recentLine.setGravity(Gravity.CENTER_VERTICAL);
@@ -329,6 +330,10 @@ public final class Sheets {
         grid.addView(row2);
 
         LinearLayout row3 = Ui.row(c);
+        row3.addView(tool(a, R.drawable.ic_incognito, a.isPrivateMode() ? "退出无痕" : "无痕", true, () -> {
+            a.dismissSheet();
+            a.togglePrivateMode();
+        }));
         row3.addView(tool(a, R.drawable.ic_video, "视频", hasWeb, () -> {
             a.dismissSheet();
             a.openVideoPlayer();
@@ -355,7 +360,10 @@ public final class Sheets {
         // 底部：提示文案 + 一键关闭 / 开启液态玻璃（同一行，不额外占高度）
         LinearLayout foot = Ui.row(c);
         foot.setGravity(Gravity.CENTER_VERTICAL);
-        TextView tip = Ui.text(c, "多标签并行 · 无痕浏览 · WebRTC 已屏蔽", 11, Ui.ROLE_MUTED);
+        TextView tip = Ui.text(c, a.isPrivateMode()
+                        ? "无痕模式 · 不记录历史 · 退出时清除数据"
+                        : "多标签并行 · 无痕浏览 · WebRTC 已屏蔽",
+                11, Ui.ROLE_MUTED);
         tip.setSingleLine(true);
         tip.setEllipsize(TextUtils.TruncateAt.END);
         foot.addView(tip, new LinearLayout.LayoutParams(0, WRAP, 1f));
@@ -488,7 +496,7 @@ public final class Sheets {
         int active = a.activeTabIndex();
         for (int i = 0; i < count; i++) {
             final int idx = i;
-            final String title = a.tabTitle(i);
+            final String title = (a.tabIsPrivate(i) ? "无痕 · " : "") + a.tabTitle(i);
             String url = a.tabUrl(i);
             boolean current = i == active;
 
@@ -535,6 +543,18 @@ public final class Sheets {
             a.newTabAndOpenSheet();
         });
         root.addView(newTab, nlp);
+
+        GlassButton privateTab = GlassKit.flatButton(c,
+                a.isPrivateMode() ? "退出无痕浏览（清除记录）" : "私密浏览（无痕）",
+                Ui.ROLE_ACCENT);
+        privateTab.setContentDescription("私密浏览");
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(MATCH, Ui.dp(c, 46));
+        plp.topMargin = Ui.dp(c, 8);
+        privateTab.setOnClickListener(v -> {
+            a.dismissSheet();
+            a.togglePrivateMode();
+        });
+        root.addView(privateTab, plp);
         return root;
     }
 

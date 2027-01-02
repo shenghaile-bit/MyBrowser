@@ -1,19 +1,19 @@
-# MyBrowser 2.5beta4（预览版）
+# MyBrowser 2.5beta5（预览版）
 
 [![下载 APK](https://img.shields.io/badge/⬇_直接下载-MyBrowser--preview.apk-2f81f7?style=for-the-badge&logo=android)](https://github.com/shenghaile-bit/MyBrowser/releases/latest/download/MyBrowser-preview.apk)
 [![Release](https://img.shields.io/github/v/release/shenghaile-bit/MyBrowser?include_prereleases&style=for-the-badge)](https://github.com/shenghaile-bit/MyBrowser/releases)
 
-> **📦 安装包下载**：[点此下载 MyBrowser-preview.apk](https://github.com/shenghaile-bit/MyBrowser/releases/latest/download/MyBrowser-preview.apk)（2.5beta4 / versionCode 13，debug 签名，Android 7.0+ 直接安装）
+> **📦 安装包下载**：[点此下载 MyBrowser-preview.apk](https://github.com/shenghaile-bit/MyBrowser/releases/latest/download/MyBrowser-preview.apk)（2.5beta5 / versionCode 14，debug 签名，Android 7.0+ 直接安装）
 > ｜ [查看全部版本与更新说明](https://github.com/shenghaile-bit/MyBrowser/releases)
 
 基于系统 Chrome WebView 内核的极简浏览器，界面全部使用
 **[LiquidGlass for Android](https://github.com/QWEA0/Liquid-Glass-Android)**（`com.github.QWEA0:liquidglass:v2.0.11`，MIT）玻璃组件，
 默认配色为**白色为主、蓝色为辅**，支持莫奈取色（默认蓝白 / 系统壁纸 / 照片底页 / 自定义图片 / 手动调色板 / 网站图标）、
-可调玻璃参数、照片底页、多标签并行、账户与云同步预留，并内置**地址栏式极简液态玻璃视频播放器**。
+可调玻璃参数、照片底页、多标签并行、私密（无痕）浏览、账户与云同步预留，并内置**地址栏式极简液态玻璃视频播放器**。
 
 - 成品：`MyBrowser-preview.apk`（已作为 Release 附件发布，可直接下载安装到 Android 7.0+ 设备）
-- 界面预览：`MyBrowser-preview.png`（10 张 2.5beta4 拼图，含播放器与播放器设置）
-- 包名：`com.mybrowser`　版本：**`2.5beta4`**（versionCode 13）　minSdk 24 / targetSdk 36　WebView 内核（跟随系统 Chrome）
+- 界面预览：`MyBrowser-preview.png`（10 张 2.5beta5 拼图，含播放器与播放器设置）
+- 包名：`com.mybrowser`　版本：**`2.5beta5`**（versionCode 14）　minSdk 24 / targetSdk 36　WebView 内核（跟随系统 Chrome）
 
 ## 安装与运行
 
@@ -215,6 +215,25 @@ adb install -r MyBrowser-preview.apk
     - **文件与测试**：改动 `PlayerSettings`、`VideoPlayerActivity`、`ThemeManager`、`SettingsActivity`、`MainActivity`、`app/build.gradle`（versionCode 13 / 2.5beta4）；
       单元测试增至 **75 个**（`VideoPlayerTest` 25 个，新增组件大小比例持久化与夹取、设置面板滑块缩放控件且不关闭面板用例）。
 
+21. **2.5beta5 Q 弹水滴动画 + 流畅性优化 + 私密浏览**：
+    - **仿 iOS 水滴 Q 弹切换动画**：`Morph` 新增欠阻尼弹簧缓动 `Morph.spring()`（0 → 1 约 6.8% 过冲后回落收敛）与 `Morph.enterFrom()`；
+      首页 ↔ 浏览页、标签左右切换（按切换方向轻滑 + 弹簧缩放 + 淡入）、面板 / 对话框 / 二级页面转场（`res/anim/droplet_in.xml`、`droplet_out.xml`、
+      `droplet_fade_in.xml`、`droplet_fade_out.xml` 改为带 overshoot 的缩放 + 淡入淡出）统一走同一条 Q 弹曲线；
+      水滴运动时带轻微的横向舒展 / 纵向压缩水感形变（`dropletWobble`），形变轮廓 `dropletSwell` 增加尾声二次余震，普通控件按压回弹 `Morph.press()` 与
+      `GlassSurface` 按压缩放同步加强。
+    - **私密（无痕）浏览**：首页底部工具箱按钮旁新增无痕圆钮，首页顶部显示「无痕浏览中」徽标（点击即可退出）；地址与工具面板新增「无痕 / 退出无痕」入口，
+      标签页面板新增「私密浏览（无痕）」按钮。进入后新建隐藏的无痕标签（地址胶囊显示无痕图标），随后从首页搜索、输入网址或新建标签都在无痕标签内打开；
+      无痕标签不写入访问记录与搜索记录，首页与工具箱隐藏最近搜索 / 最近浏览；退出无痕（或关闭最后一个无痕标签）时自动关闭全部无痕标签并调用
+      `PrivacyPolicy.wipeWebData()` 清除 Cookie、本地存储、缓存、表单与 WebView 历史；无痕会话期间离开应用（`onStop`）同样强制清理。
+    - **继续优化流畅性**：
+      - 地址胶囊滚动重采样由每帧降为每两帧一次（约 30fps），停止滚动 90ms 后补画最后一帧，滚动时背景抓取开销减半；
+      - `WebPageView.updateAddress()` 缓存当前域名 / 协议 / 无痕状态 / 调色板引用，内容未变时跳过 `setText` / 图标与着色更新；
+      - `HomeView.refreshSites()` / `refreshRecent()` 按内容签名缓存，从二级页返回首页时未变化不再 `removeAllViews` 重建整排控件；
+      - `MainActivity.onResume()` 仅在隐私策略 / 地址栏设置实际变化时才遍历全部标签重设 WebSettings 与请求布局，新增 `PrivacyPolicy.reload()` 让设置页里的隐私开关返回后立即生效。
+    - **文件与测试**：改动 `Morph`、`MainActivity`、`HomeView`、`WebPageView`、`Sheets`、`PrivacyPolicy`、`res/anim/droplet_*.xml`、`SettingsActivity`、`app/build.gradle`
+      （versionCode 14 / 2.5beta5）；单元测试增至 **78 个**（`SmokeTest` 41 个、`VideoPlayerTest` 26 个，新增私密浏览入口 / 搜索不记录 / 面板隐藏历史 / 退出清理、
+      关闭最后无痕标签自动退出、Q 弹弹簧曲线过冲与收敛用例），截图增至 29 张（新增无痕首页与无痕工具箱截图）。
+
 ## 1.0 已有能力
 
 - **首页**：应用图标（沿用上一版的 `ic_launcher`；2.0 试做的蓝色罗盘图标已撤回）、搜索胶囊（最近搜索在框内下拉展开、箭头无圆框）、常用网站玻璃框、工具箱按钮、左上账户 / 右上设置按钮。
@@ -230,7 +249,7 @@ adb install -r MyBrowser-preview.apk
   - 回首页时不再暂停 WebView（仅应用退到后台 `onStop` 时统一暂停、`onStart` 恢复），并用 `pageSeq` 作废旧动画回调；
     再次加载前仍确保 `onResume()`，修复「回首页后再开网站 / 点收藏无反应」与多标签白屏。
 - **双击吸附**：双击胶囊吸附到下边框，只露出 46dp 小圆（带向上箭头），点击小圆恢复胶囊；新页面 / 回首页自动恢复。
-- **隐私从严**：无痕访问、通用 UA、DNT、禁止第三方 Cookie、默认关闭 Cookie、拦截 `file:/intent:/javascript:`、取消 SSL 错误与 HTTP 认证、屏蔽 WebRTC，
+- **隐私从严**：支持一键**私密（无痕）浏览**（不记录历史与搜索、退出时清除数据，首页 / 工具栏 / 标签页均有入口）、通用 UA、DNT、禁止第三方 Cookie、默认关闭 Cookie、拦截 `file:/intent:/javascript:`、取消 SSL 错误与 HTTP 认证、屏蔽 WebRTC，
   摄像头 / 麦克风 / 定位逐次询问，可选「空白授权」。
 - **全局字体**：`Fonts.java` 统一接管微软雅黑（内嵌 `assets/fonts/` 优先，否则命中系统 `Microsoft YaHei`，再退回系统默认字体）。
 
@@ -352,7 +371,8 @@ app/src/main/java/
 | 网页内新隐私注入 | `SecureWebView.injectPrivacyScripts()` |
 | 视频播放器入口 / 页面视频列表 | `MainActivity.openVideoPlayer()`、`Sheets.videoList()`、`SecureWebView.scanVideos()` / `sniffedUrls()` |
 | 流类型判定 / 嗅探合并 | `VideoUrls.sourceKindFor(url, mime)`、`VideoUrls.sniffable(url)`、`VideoUrls.merge(...)` |
-| 共享元素形变动画（水滴过渡） | `Morph.reveal / conceal / enter / exit / press / trackTouch / recentSource`、`Morph.dropletRadiusAt(...)`、`GlassSurface.isMorphSourceCandidate()` |
+| 共享元素形变动画（水滴 Q 弹过渡） | `Morph.reveal / conceal / enter / enterFrom / exit / press / trackTouch / recentSource`、`Morph.spring()`、`Morph.dropletRadiusAt(...)`、`res/anim/droplet_*.xml` |
+| 私密（无痕）浏览 | `MainActivity.enterPrivateMode()` / `exitPrivateMode()` / `togglePrivateMode()`、`WebPageView.setPrivate()`、`PrivacyPolicy.wipeWebData()` |
 | 播放器进度胶囊 / 曲线进度条 / 设置圆钮 | `VideoPlayerActivity.buildUi()`（`progressPill`、`CurveSeekBar`、`settingsButton`）、`player/CurveSeekBar.java` |
 | 文字阴影 / 文字阴影开关 | `Ui.applyTextShadow(TextView)`、`ThemeManager.textShadowEnabled()` / `setTextShadow(boolean)` |
 | 玻璃按需刷新 | `GlassKit.invalidateGlassTree(View)`、`SheetHost.refreshGlassThrottled()`、`WebPageView.refreshPillGlass()` |
@@ -364,20 +384,20 @@ app/src/main/java/
 
 ## 测试说明
 
-- 当前共 **75 个单元测试**：`LogicTest` 9 个（纯 Java 逻辑）、`SmokeTest` 39 个（Robolectric 启动主界面 / 设置与账户入口 / 蓝白默认配色 /
+- 当前共 **78 个单元测试**：`LogicTest` 9 个（纯 Java 逻辑）、`SmokeTest` 41 个（Robolectric 启动主界面 / 设置与账户入口 / 蓝白默认配色 /
   取色来源切换 / 首页应用图标、工具箱按钮与常用网站 / 搜索箭头无圆框 / 地址胶囊尺寸与双击吸附 / 面板与对话框 / 回首页后再打开网站且保留旧标签 /
   跳转网页与关闭工具箱自动收起软键盘 /
   工具箱采样当前网页且可切换跟随底片 / 工具箱最近浏览与高度 / 多标签新建·切换·关闭且不暂停 WebView / 加载进度曲线位于胶囊内部 /
   最近搜索在搜索框内展开与收起 / 工具点触光感圆角裁剪与关闭 / 关闭液态玻璃低性能模式 / 网站取色不改变深浅模式 / WebView 主题化 Context /
   历史与搜索记录 / 下载 content:// 打开意图与跳转对话框 / 账户注册登录·作用域隔离·云同步 / 自定义首页与网址栏 / 设置页新分区 /
-  视频链接与工具箱视频入口 / 页面视频列表 / 新建标签页直接显示首页而非空白页）、
-  `VideoPlayerTest` 25 个（视频地址识别与扫描 JSON 解析 / 地址栏式极简布局（退出圆钮、当前播放胶囊、进度胶囊内快退·播放·快进居中于胶囊、时间默认隐藏仅拖动显示、曲线进度条、设置圆钮位置） /
+  视频链接与工具箱视频入口 / 页面视频列表 / 新建标签页直接显示首页而非空白页 / 私密浏览入口·搜索不记录·面板隐藏历史·退出清理与关闭最后无痕标签自动退出）、
+  `VideoPlayerTest` 26 个（视频地址识别与扫描 JSON 解析 / 地址栏式极简布局（退出圆钮、当前播放胶囊、进度胶囊内快退·播放·快进居中于胶囊、时间默认隐藏仅拖动显示、曲线进度条、设置圆钮位置） /
   播放暂停·快退快进·设置内倍速分段·曲线进度条拖动 / 设置面板内下载·收藏·转发 / 液态玻璃开关与浏览器设置统一 / 单击显隐控件与双击快进 / 播放器设置持久化 /
   流类型识别（HLS / DASH / 渐进式）与可嗅探后缀 / 嗅探结果合并去重 / 播放意图携带 MIME / 文字阴影 / 文字阴影开关关闭与恢复 /
   玻璃控件不再持续 `invalidate()` / 水滴过渡圆角收敛 / `Morph` 记录最近点击来源并用于形变过渡 /
-  玻璃变化走独立合并通道 / 内嵌玻璃不占独立硬件层 / 玻璃统一无独立硬件层且启用 GPU 与 0.5 降采样 / 播放器玻璃采样隐藏视频帧图层 / 设置面板滚动冻结与解冻 / 组件大小比例持久化与夹取 / 设置面板滑块缩放控件且不关闭面板 / `Morph.trackTouch` 记录普通可点击控件来源）、
+  玻璃变化走独立合并通道 / 内嵌玻璃不占独立硬件层 / 玻璃统一无独立硬件层且启用 GPU 与 0.5 降采样 / 播放器玻璃采样隐藏视频帧图层 / 设置面板滚动冻结与解冻 / 组件大小比例持久化与夹取 / 设置面板滑块缩放控件且不关闭面板 / `Morph.trackTouch` 记录普通可点击控件来源 / Q 弹弹簧曲线过冲与收敛）、
   `PlayerShotTest` 1 个（演示画面下生成播放器与播放器设置截图）、
-  `ScreenshotTest` 1 个（生成 25 张界面截图到 `app/build/screenshots`）。
+  `ScreenshotTest` 1 个（生成 29 张界面截图到 `app/build/screenshots`）。
 - Robolectric（JVM）里无法加载真机 `.so`，`GlassKit.setBlurOverrideForTesting(BlurMethod.BOX_BLUR)` 会让模糊/色差走纯 Java 管线；
   截图仅用于看配色与布局，玻璃的折射、色散、真实模糊需真机查看。
 - 真机上没有原生库的设备（如 x86 模拟器）自动退回纯 Java 模糊与色差，不崩溃。
@@ -391,6 +411,7 @@ app/src/main/java/
   `prefers-color-scheme` 跟随全局浅 / 深色设置，并关闭内核自动暗化。
 - 只使用系统 WebView（Chrome 内核），不内置内核；不支持扩展、网页上传文件（会被拒绝并提示）、密码管理。
 - 没有服务端代理，**无法隐藏公网 IP**；应用内已做到减少可被指纹化的信息、阻止跨站跟踪与 WebRTC 泄漏公网 IP。
+- 受 Android WebView 共享 Cookie / 本地存储机制限制，私密浏览退出时清理的是同一 WebView 配置下的全部 Cookie 与本地存储（包括后台保留的普通标签），而不是完全独立的内核进程。
 - 下载通过系统 `DownloadManager` 保存到应用外部文件目录，卸载应用时一并删除。
 - 本地渲染截图由 Robolectric 生成，WebView 区域在截图中为空白或灰色，真机正常显示网页。
 - 视频播放器内核为 **Media3 ExoPlayer 1.4.1**：支持普通 http(s) 渐进式视频、HLS（`.m3u8`）与 DASH（`.mpd`），自动携带 Referer / Cookie / User-Agent，

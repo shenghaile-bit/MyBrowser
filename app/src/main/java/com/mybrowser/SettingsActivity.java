@@ -1026,7 +1026,7 @@ public class SettingsActivity extends Activity implements ThemeManager.Listener,
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "2.5beta4";
+            return "2.5beta5";
         }
     }
 

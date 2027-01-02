@@ -10,8 +10,8 @@ android {
         applicationId "com.mybrowser"
         minSdk 24
         targetSdk 36
-        versionCode 13
-        versionName "2.5beta4"
+        versionCode 14
+        versionName "2.5beta5"
     }
 
     buildTypes {

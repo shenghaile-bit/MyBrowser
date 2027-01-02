@@ -1294,4 +1294,78 @@ public class SmokeTest {
         assertNull(shadowOf(act).getNextStartedActivity());
     }
 
+
+    @Test
+    public void privateMode_opensPrivateTab_skipsHistory_andCleansOnExit() {
+        act.history().clearAll();
+        act.history().recordVisit("普通历史", "https://normal.example");
+        act.refreshHome();
+        idle();
+        layout();
+
+        View entry = findByDescView(act.getWindow().getDecorView(), "进入无痕浏览");
+        assertNotNull("首页应提供私密（无痕）浏览入口", entry);
+        entry.performClick();
+        idle();
+        layout();
+
+        assertTrue("点击入口应进入无痕浏览", act.isPrivateMode());
+        assertNotNull("进入无痕浏览应准备好一个无痕标签", act.webPage());
+        assertTrue("当前标签应是无痕标签", act.webPage().isPrivate());
+        View badge = findByDescView(act.getWindow().getDecorView(), "无痕浏览中，点击退出");
+        assertNotNull("首页顶部应显示无痕徽标", badge);
+        assertEquals(View.VISIBLE, badge.getVisibility());
+
+        act.submitInput("私密关键词");
+        idle();
+        layout();
+        assertEquals("无痕模式搜索不应记入搜索记录", 0, act.history().searches().size());
+        assertTrue("首页搜索应打开在当前无痕标签里", act.webPage().isPrivate());
+
+        act.openUrlInNewTab("https://private.example");
+        idle();
+        layout();
+        assertTrue("无痕会话中新开的标签应保持无痕", act.webPage().isPrivate());
+        assertTrue(act.tabIsPrivate(act.activeTabIndex()));
+
+        act.openAddressSheet();
+        idle();
+        layout();
+        View decor = act.getWindow().getDecorView();
+        assertNull("无痕模式的工具箱不应显示最近浏览", findText(decor, "最近浏览"));
+        assertNotNull("无痕模式工具箱应显示无痕提示", findTextContaining(decor, "无痕模式"));
+        assertNotNull("工具网格应提供退出无痕入口", findText(decor, "退出无痕"));
+        act.dismissSheet();
+        idle();
+
+        act.exitPrivateMode();
+        idle();
+        layout();
+        assertFalse("退出后应结束无痕会话", act.isPrivateMode());
+        assertEquals("退出无痕后不应残留无痕标签", 0, act.tabCount());
+        assertEquals("原有正常历史应保留", 1, act.history().visits().size());
+        assertEquals("搜索记录仍应为空", 0, act.history().searches().size());
+        View hiddenBadge = findByDescView(act.getWindow().getDecorView(), "无痕浏览中，点击退出");
+        assertTrue("退出无痕后首页徽标应隐藏",
+                hiddenBadge == null || hiddenBadge.getVisibility() != View.VISIBLE);
+    }
+
+    @Test
+    public void closingLastPrivateTab_exitsPrivateModeAutomatically() {
+        act.enterPrivateMode();
+        idle();
+        layout();
+        assertTrue("测试前提：应已进入无痕模式", act.isPrivateMode());
+        assertEquals(1, act.tabCount());
+        assertTrue(act.tabIsPrivate(0));
+
+        act.closeTab(0);
+        idle();
+        layout();
+        assertFalse("关闭最后一个无痕标签应自动退出无痕模式", act.isPrivateMode());
+        assertEquals(0, act.tabCount());
+        View badge = findByDescView(act.getWindow().getDecorView(), "无痕浏览中，点击退出");
+        assertTrue("退出后首页无痕徽标应隐藏",
+                badge == null || badge.getVisibility() != View.VISIBLE);
+    }
 }

@@ -53,6 +53,9 @@ public class HomeView extends FrameLayout {
 
         /** 首页工具箱按钮 */
         void onOpenToolbox();
+
+        /** 进入 / 退出私密（无痕）浏览 */
+        void onOpenPrivate();
     }
 
     /** 常用网站条目（自定义快捷网站与收藏合并后的展示模型）。 */
@@ -80,9 +83,10 @@ public class HomeView extends FrameLayout {
     private final LinearLayout suggestBox;
     private final LinearLayout shelfRow;
     private final ImageView goBtn;
-    private final GlassButton settingsBtn, accountBtn, toolboxBtn;
+    private final GlassButton settingsBtn, accountBtn, toolboxBtn, privateBtn;
+    private final GlassSurface privateBadge;
     private final ImageView accountIcon;
-    private final FrameLayout.LayoutParams logoLp, titleLp, searchLp, suggestLp, settingsLp, accountLp, bottomLp;
+    private final FrameLayout.LayoutParams logoLp, titleLp, searchLp, suggestLp, settingsLp, accountLp, bottomLp, privateBadgeLp;
     private final LinearLayout bottomBox;
     private boolean introPlayed;
     private boolean suggestShowing;
@@ -90,6 +94,9 @@ public class HomeView extends FrameLayout {
     private boolean showSearch = true;
     private boolean showSites = true;
     private boolean showRecent = true;
+    private boolean privateMode;
+    private String lastSitesKey;
+    private String lastRecentKey;
     private List<String> recentQueries = new ArrayList<>();
 
     public HomeView(Context c, Listener l) {
@@ -205,6 +212,30 @@ public class HomeView extends FrameLayout {
         });
         addView(accountBtn, accountLp);
 
+        // 无痕浏览顶部徽标（仅无痕模式下显示，点击可退出）：让当前处于私密浏览一眼可见
+        privateBadge = GlassKit.pill(c);
+        privateBadge.setClickable(true);
+        privateBadge.setContentDescription("无痕浏览中，点击退出");
+        privateBadge.setOnClickListener(v -> {
+            input.clearFocus();
+            listener.onOpenPrivate();
+        });
+        LinearLayout badgeRow = Ui.row(c);
+        badgeRow.setGravity(Gravity.CENTER_VERTICAL);
+        badgeRow.setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 14), 0);
+        ImageView badgeIcon = Ui.icon(c, R.drawable.ic_incognito, Ui.ROLE_ACCENT);
+        LinearLayout.LayoutParams bilp = new LinearLayout.LayoutParams(Ui.dp(c, 15), Ui.dp(c, 15));
+        bilp.rightMargin = Ui.dp(c, 6);
+        bilp.gravity = Gravity.CENTER_VERTICAL;
+        badgeRow.addView(badgeIcon, bilp);
+        TextView badgeText = Ui.text(c, "无痕浏览中", 12, Ui.ROLE_TEXT);
+        Ui.medium(badgeText);
+        badgeRow.addView(badgeText, new LinearLayout.LayoutParams(WRAP, WRAP));
+        privateBadge.addView(badgeRow, new FrameLayout.LayoutParams(WRAP, MATCH));
+        privateBadgeLp = new FrameLayout.LayoutParams(WRAP, Ui.dp(c, 34), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        privateBadge.setVisibility(GONE);
+        addView(privateBadge, privateBadgeLp);
+
         // 最近搜索建议卡：贴在搜索框下方（不再作为首页底部的独立玻璃框）
         suggest = GlassKit.shelf(c);
         suggest.setContentDescription("最近搜索");
@@ -246,6 +277,14 @@ public class HomeView extends FrameLayout {
         // 悬浮在常用网站框上方的工具箱按钮（首页可直接唤出地址与工具面板）
         LinearLayout actionRow = Ui.row(c);
         actionRow.setGravity(Gravity.END);
+        privateBtn = GlassKit.button(c, R.drawable.ic_incognito, 46, "进入无痕浏览", Ui.ROLE_TEXT);
+        privateBtn.setOnClickListener(v -> {
+            input.clearFocus();
+            listener.onOpenPrivate();
+        });
+        LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(Ui.dp(c, 46), Ui.dp(c, 46));
+        pblp.rightMargin = Ui.dp(c, 8);
+        actionRow.addView(privateBtn, pblp);
         toolboxBtn = GlassKit.button(c, R.drawable.ic_toolbox, 46, "工具箱", Ui.ROLE_TEXT);
         toolboxBtn.setOnClickListener(v -> {
             input.clearFocus();
@@ -277,8 +316,23 @@ public class HomeView extends FrameLayout {
         GlassKit.bindBackdrop(settingsBtn, bg);
         GlassKit.bindBackdrop(accountBtn, bg);
         GlassKit.bindBackdrop(toolboxBtn, bg);
+        GlassKit.bindBackdrop(privateBtn, bg);
+        GlassKit.bindBackdrop(privateBadge, bg);
         GlassKit.bindBackdrop(shelf, bg);
         GlassKit.bindBackdrop(suggest, bg);
+    }
+
+    /** 切换无痕浏览的首页指示（顶部徽标 + 按钮描述）。 */
+    public void setPrivateMode(boolean on) {
+        privateMode = on;
+        privateBadge.setVisibility(on ? VISIBLE : GONE);
+        privateBadge.setAlpha(1f);
+        privateBtn.setContentDescription(on ? "退出无痕浏览" : "进入无痕浏览");
+        privateBtn.setAlpha(1f);
+    }
+
+    public boolean isPrivateMode() {
+        return privateMode;
     }
 
     /** 应用自定义首页设置：模块显隐、首页标题。 */
@@ -307,6 +361,15 @@ public class HomeView extends FrameLayout {
     public void refreshSites(List<Site> items) {
         Context c = getContext();
         MonetPalette p = ThemeManager.get(c).palette();
+        // 收藏 / 快捷网站未变化时跳过整排重建：从设置页返回、页面完成都会触发 refreshHome，
+        // 每次都 removeAllViews 重建几十个控件会造成可见的掉帧
+        StringBuilder kb = new StringBuilder().append(System.identityHashCode(p)).append('|');
+        if (items != null) {
+            for (Site it : items) kb.append(it.title).append('\u0001').append(it.url).append('\u0002');
+        }
+        String key = kb.toString();
+        if (key.equals(lastSitesKey)) return;
+        lastSitesKey = key;
         shelfRow.removeAllViews();
         if (items == null || items.isEmpty()) {
             TextView empty = Ui.text(c, "打开网页后，点底部地址栏 → 收藏\n也可以到「设置 → 自定义首页」添加快捷网站", 12, Ui.ROLE_MUTED);
@@ -356,6 +419,14 @@ public class HomeView extends FrameLayout {
     public void refreshRecent(List<String> queries) {
         Context c = getContext();
         recentQueries = queries == null ? new ArrayList<>() : new ArrayList<>(queries);
+        StringBuilder kb = new StringBuilder().append(System.identityHashCode(ThemeManager.get(c).palette())).append('|');
+        for (String q : recentQueries) kb.append(q).append('\u0001');
+        String key = kb.toString();
+        if (key.equals(lastRecentKey)) {
+            updateSuggestVisibility();
+            return;
+        }
+        lastRecentKey = key;
         suggestBox.removeAllViews();
         int n = Math.min(recentQueries.size(), 5);
         if (n > 0) {
@@ -485,6 +556,7 @@ public class HomeView extends FrameLayout {
             settingsBtn.setAlpha(1f);
             accountBtn.setAlpha(1f);
             toolboxBtn.setAlpha(1f);
+            privateBtn.setAlpha(1f);
             homeTitle.setAlpha(1f);
             return;
         }
@@ -499,6 +571,7 @@ public class HomeView extends FrameLayout {
         settingsBtn.setAlpha(0f);
         accountBtn.setAlpha(0f);
         toolboxBtn.setAlpha(0f);
+        privateBtn.setAlpha(0f);
         logoIcon.animate().alpha(1f).translationY(0f).setDuration(420)
                 .setInterpolator(new DecelerateInterpolator(1.6f)).start();
         homeTitle.animate().alpha(1f).setDuration(420).start();
@@ -509,6 +582,7 @@ public class HomeView extends FrameLayout {
         settingsBtn.animate().alpha(1f).setDuration(380).setStartDelay(140).start();
         accountBtn.animate().alpha(1f).setDuration(380).setStartDelay(140).start();
         toolboxBtn.animate().alpha(1f).setDuration(380).setStartDelay(160).start();
+        privateBtn.animate().alpha(1f).setDuration(380).setStartDelay(160).start();
     }
 
     public void setInsets(int top, int bottom) {
@@ -522,6 +596,7 @@ public class HomeView extends FrameLayout {
         settingsLp.rightMargin = Ui.dp(getContext(), 16);
         accountLp.topMargin = top + Ui.dp(getContext(), 10);
         accountLp.leftMargin = Ui.dp(getContext(), 16);
+        privateBadgeLp.topMargin = top + Ui.dp(getContext(), 16);
         bottomLp.bottomMargin = bottom + Ui.dp(getContext(), 26);
         requestLayout();
     }

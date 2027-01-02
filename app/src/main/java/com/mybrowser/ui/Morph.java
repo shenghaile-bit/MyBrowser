@@ -26,10 +26,10 @@ import java.util.WeakHashMap;
  * 而是从被点击的那个胶囊按钮所在的位置与形状（胶囊圆角、按钮大小）连续展开成最终面板；
  * 关闭时再收回到按钮的位置与形状。
  *
- * <p>2.5 起采用仿 iOS 的「水滴」过渡：展开时形状先像水珠一样保持圆润（圆 / 胶囊，
- * 圆角接近短边的一半）快速铺开，微微鼓起后，在最后一段才平滑收成面板自身的圆角并落定；
- * 关闭时反向，面板先圆润地缩成一滴水珠再吸回按钮。尺寸、位置与圆角都由同一个进度驱动，
- * 曲线前快后缓，带极轻微的鼓胀回弹。
+ * <p>2.5 起采用仿 iOS 的「水滴 Q 弹」过渡：展开时形状先像水珠一样保持圆润（圆 / 胶囊，
+ * 圆角接近短边的一半）快速铺开，中段鼓起、尾声轻微回弹后再落定；关闭时反向，面板先圆润地
+ * 缩成一滴水珠再吸回按钮。整页切换（首页 ↔ 浏览页、标签切换）也用同一条欠阻尼弹簧曲线，
+ * 带轻微的横向舒展 / 纵向压缩水感形变。
  *
  * <p>实现方式：给目标视图安装一个可动画的 {@link ViewOutlineProvider}，配合
  * {@code clipToOutline} 绘制出从源按钮矩形到目标面板矩形的中间形状（含圆角半径插值）。
@@ -40,6 +40,8 @@ public final class Morph {
 
     /** 水滴鼓起时的最大额外缩放（1.8%）：末尾归零，像水珠落下后的轻微回弹。 */
     private static final float SWELL = 0.018f;
+    /** 水滴尾声的二次余震幅度：先鼓后收，落定时轻轻“Q 弹”一下。 */
+    private static final float WOBBLE = 0.014f;
     /** 水滴保持圆润形状的进度段：此前圆角贴近短边的一半；此后才开始收向目标圆角。 */
     private static final float ROUND_HOLD = 0.58f;
 
@@ -291,32 +293,143 @@ public final class Morph {
     }
 
     /**
-     * 全局统一的水滴式淡入：从略小的尺寸放大回原尺寸并淡入。
+     * 仿 iOS 水滴的欠阻尼弹簧进度：0 → 1 的过程中先快速到位，约在 30% 处过冲到 1.06 左右，
+     * 再回落到 0.995 附近，最后稳稳停住——给切换 / 弹出添加「Q 弹」的手感。
+     * 返回值仅在接近 1 的位置略大于 1（最大约 1.068），其余单调性良好。
+     */
+    public static float spring(float t) {
+        t = clamp01(t);
+        if (t <= 0f) return 0f;
+        if (t >= 1f) return 1f;
+        // 欠阻尼弹簧解析解：ω ≈ 10.5，衰减系数 ≈ 9.0（约 6.8% 过冲，尾声一次轻微回弹）
+        double decay = Math.exp(-9.0 * t);
+        return (float) (1.0 - decay * (Math.cos(10.5 * t) + (9.0 / 10.5) * Math.sin(10.5 * t)));
+    }
+
+    /** 水滴切换时的轻微挤压 / 回弹：横向舒展、纵向压缩，随后交替衰减到 0。 */
+    static float dropletWobble(float raw) {
+        float t = clamp01(raw);
+        if (t <= 0f || t >= 1f) return 0f;
+        return (float) (Math.sin(Math.PI * 2.0 * t) * Math.pow(1.0 - t, 1.25) * 0.03);
+    }
+
+    /**
+     * 全局统一的 Q 弹水滴进入：从略小的尺寸弹簧式放大回原尺寸并淡入，
+     * 过程中带一点横向舒展 / 纵向压缩的水感形变。
      * 用于首页 / 浏览页 / 切换标签等整页切换，与面板的水滴形变保持同一种节奏。
      */
-    public static void enter(View target, float fromScale, long durationMs) {
+    public static void enter(final View target, final float fromScale, final long durationMs) {
+        enterFrom(target, fromScale, 0f, durationMs);
+    }
+
+    /**
+     * 带水平位移的 Q 弹进入：用于标签左右切换，新页面从相邻方向轻轻滑入并回弹。
+     *
+     * @param fromDx 起始水平位移（px），0 表示纯缩放淡入
+     */
+    public static void enterFrom(final View target, final float fromScale, final float fromDx, final long durationMs) {
         if (target == null) return;
+        cancel(target);
         target.animate().cancel();
         target.setVisibility(View.VISIBLE);
         target.setAlpha(0f);
         target.setScaleX(fromScale);
         target.setScaleY(fromScale);
-        target.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                .setDuration(Math.max(120, durationMs))
-                .setInterpolator(new DecelerateInterpolator(1.7f)).start();
+        target.setTranslationX(fromDx);
+        final long dur = Math.max(140, durationMs);
+        final ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(dur);
+        anim.setInterpolator(new android.view.animation.LinearInterpolator());
+        anim.addUpdateListener(a -> {
+            float raw = (float) a.getAnimatedValue();
+            float s = spring(raw);
+            float scale = fromScale + (1f - fromScale) * s;
+            float wob = dropletWobble(raw);
+            target.setScaleX(scale * (1f + wob));
+            target.setScaleY(scale * (1f - wob * 0.75f));
+            target.setAlpha(clamp01(raw * 2.4f));
+            if (fromDx != 0f) target.setTranslationX(fromDx * (1f - s));
+        });
+        anim.addListener(new AnimatorListenerAdapter() {
+            private boolean done;
+
+            private void finish() {
+                if (done) return;
+                done = true;
+                RUNNING.remove(target);
+                try {
+                    target.setScaleX(1f);
+                    target.setScaleY(1f);
+                    target.setTranslationX(0f);
+                    target.setAlpha(1f);
+                } catch (Throwable ignored) {
+                }
+            }
+
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                finish();
+            }
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                finish();
+            }
+        });
+        RUNNING.put(target, anim);
+        anim.start();
     }
 
-    /** 全局统一的水滴式淡出：略微缩小并淡出，可选结束后执行动作。 */
-    public static void exit(View target, float toScale, long durationMs, final Runnable endAction) {
+    /** 全局统一的 Q 弹水滴退出：先微微鼓起再缩回并淡出，可选结束后执行动作。 */
+    public static void exit(final View target, final float toScale, final long durationMs, final Runnable endAction) {
         if (target == null) {
             if (endAction != null) endAction.run();
             return;
         }
+        cancel(target);
         target.animate().cancel();
-        target.animate().alpha(0f).scaleX(toScale).scaleY(toScale)
-                .setDuration(Math.max(100, durationMs))
-                .setInterpolator(new DecelerateInterpolator(1.5f))
-                .withEndAction(endAction).start();
+        final long dur = Math.max(120, durationMs);
+        final ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(dur);
+        anim.setInterpolator(new android.view.animation.LinearInterpolator());
+        anim.addUpdateListener(a -> {
+            float raw = (float) a.getAnimatedValue();
+            float s = spring(raw);
+            float scale = 1f + (toScale - 1f) * s;
+            float wob = dropletWobble(raw);
+            target.setScaleX(scale * (1f + wob * 0.7f));
+            target.setScaleY(scale * (1f - wob * 0.5f));
+            target.setAlpha(clamp01(1f - raw * raw * 1.15f));
+        });
+        anim.addListener(new AnimatorListenerAdapter() {
+            private boolean done;
+
+            private void finish() {
+                if (done) return;
+                done = true;
+                RUNNING.remove(target);
+            }
+
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                boolean wasDone = done;
+                finish();
+                try {
+                    target.setScaleX(toScale);
+                    target.setScaleY(toScale);
+                    target.setAlpha(0f);
+                } catch (Throwable ignored) {
+                }
+                if (!wasDone && endAction != null) endAction.run();
+            }
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                finish();
+            }
+        });
+        RUNNING.put(target, anim);
+        anim.start();
     }
 
     /** 取消目标上正在进行的形变动画并恢复裁剪状态。 */
@@ -362,9 +475,14 @@ public final class Morph {
         return 1f - inv * inv * inv;
     }
 
-    /** 展开 / 收回过程中的轻微鼓胀量（0 起、中段最大、结束时归零）。 */
+    /**
+     * 展开 / 收回过程中的轻微鼓胀量（0 起、中段最大、结束时归零），
+     * 叠加一个反向的尾声余震，让水滴落定时有“Q 弹”的二次起伏。
+     */
     static float dropletSwell(float raw) {
-        return (float) Math.sin(Math.PI * clamp01(raw)) * SWELL;
+        float t = clamp01(raw);
+        return (float) (Math.sin(Math.PI * t) * SWELL
+                + Math.sin(3.0 * Math.PI * t) * (1.0 - t) * WOBBLE);
     }
 
     /**
@@ -416,10 +534,10 @@ public final class Morph {
         v.animate().cancel();
         v.setPivotX(v.getWidth() / 2f);
         v.setPivotY(v.getHeight() / 2f);
-        v.animate().scaleX(0.94f).scaleY(0.90f).setDuration(90)
-                .setInterpolator(new DecelerateInterpolator())
-                .withEndAction(() -> v.animate().scaleX(1f).scaleY(1f).setDuration(260)
-                        .setInterpolator(new android.view.animation.OvershootInterpolator(1.6f)).start())
+        v.animate().scaleX(0.93f).scaleY(0.88f).setDuration(90)
+                .setInterpolator(new DecelerateInterpolator(1.4f))
+                .withEndAction(() -> v.animate().scaleX(1f).scaleY(1f).setDuration(330)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(2.2f)).start())
                 .start();
     }
 }

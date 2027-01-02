@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 水滴式进入：略微放大并淡入（二级页面 / 面板打开时用） -->
+<!-- 水滴 Q 弹进入：从略小的水珠弹簧式放大到原尺寸，带轻微过冲回弹后淡入（二级页面打开时用） -->
 <set xmlns:android="http://schemas.android.com/apk/res/android"
-    android:duration="320"
-    android:interpolator="@android:anim/decelerate_interpolator">
+    android:duration="360"
+    android:interpolator="@android:anim/overshoot_interpolator">
     <scale
-        android:fromXScale="0.90"
-        android:fromYScale="0.90"
+        android:fromXScale="0.86"
+        android:fromYScale="0.86"
         android:toXScale="1.0"
         android:toYScale="1.0"
         android:pivotX="50%"

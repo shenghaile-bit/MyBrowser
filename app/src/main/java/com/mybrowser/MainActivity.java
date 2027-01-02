@@ -25,6 +25,7 @@ import android.webkit.WebSettings;
 import android.widget.FrameLayout;
 
 import com.mybrowser.core.AccountManager;
+import com.mybrowser.core.BarSettings;
 import com.mybrowser.core.BookmarkStore;
 import com.mybrowser.core.DownloadStore;
 import com.mybrowser.core.EngineStore;
@@ -99,6 +100,10 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
     private long lastBackAt = 0;
     /** 是否处于前台：设置页里的滑块 / 配色改动时，后台的主界面只记脏标记，回前台再统一刷新。 */
     private boolean resumed;
+    /** 私密（无痕）浏览会话：不记录历史 / 搜索，退出会话时清除本次数据。 */
+    private boolean privateMode;
+    /** 上次应用隐私策略 / 地址栏设置的签名：从设置页返回未改动时跳过遍历所有标签重设 WebSettings。 */
+    private String lastPolicySig, lastBarSig;
     private boolean pendingThemeApply;
     private boolean pendingGlassRefresh;
 
@@ -285,8 +290,19 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
             home.setEngine(engine);
         }
         refreshHome();
-        onPolicyChanged();
-        applyBarSettings();
+        // 只有隐私策略 / 地址栏设置真的变化时才遍历全部标签重设 WebSettings 并请求重新布局，
+        // 普通返回主界面不再做无谓的整树刷新，切换与滚动更顺
+        if (privacy != null) privacy.reload();
+        String policySig = privacySignature();
+        if (!policySig.equals(lastPolicySig)) {
+            lastPolicySig = policySig;
+            onPolicyChanged();
+        }
+        String barSig = barSignature();
+        if (!barSig.equals(lastBarSig)) {
+            lastBarSig = barSig;
+            applyBarSettings();
+        }
         if (webPage != null) webPage.refreshBarMode();
     }
 
@@ -305,8 +321,8 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
             } catch (Throwable ignored) {
             }
         }
-        // 隐私模式：离开应用即清除 Cookie / 缓存 / 本地存储
-        if (privacy.ephemeral && !isChangingConfigurations()) {
+        // 隐私模式 / 无痕浏览：离开应用即清除 Cookie / 缓存 / 本地存储
+        if ((privacy.ephemeral || privateMode) && !isChangingConfigurations()) {
             PrivacyPolicy.wipeWebData(this, webPage == null ? null : webPage.web());
         }
     }
@@ -539,6 +555,7 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
         if (homeSettings == null) homeSettings = new HomeSettings(this);
         homeSettings.load();
         home.applySettings(homeSettings);
+        home.setPrivateMode(privateMode);
         home.setAccountState(account != null && account.isLoggedIn());
         List<HomeView.Site> sites = new ArrayList<>();
         for (HomeSettings.Site s : homeSettings.sites()) sites.add(new HomeView.Site(s.title, s.url));
@@ -555,7 +572,21 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
             }
         }
         home.refreshSites(sites);
-        if (history != null) home.refreshRecent(history.recentSearches(5));
+        if (history != null) {
+            home.refreshRecent(privateMode ? java.util.Collections.emptyList() : history.recentSearches(5));
+        }
+    }
+
+    private String privacySignature() {
+        if (privacy == null) return "";
+        return (privacy.ephemeral ? '1' : '0') + "" + (privacy.blockWebRtc ? '1' : '0')
+                + (privacy.genericUa ? '1' : '0') + (privacy.dnt ? '1' : '0')
+                + (privacy.allowCookie ? '1' : '0') + (privacy.javascript ? '1' : '0');
+    }
+
+    private String barSignature() {
+        return BarSettings.widthPct(this) + "|" + BarSettings.heightDp(this) + "|"
+                + (BarSettings.showRefresh(this) ? '1' : '0') + "|" + WebPageView.barMode(this);
     }
 
     private void applyBarSettings() {
@@ -624,7 +655,7 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "2.5beta4";
+            return "2.5beta5";
         }
     }
 
@@ -667,6 +698,11 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
     }
 
     @Override
+    public void onOpenPrivate() {
+        togglePrivateMode();
+    }
+
+    @Override
     public void onOpenRecentSearch(String query) {
         submitInput(query);
     }
@@ -691,7 +727,7 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
             toast("已拦截不安全的链接");
             return;
         }
-        if (SearchEngine.isSearchText(text) && history != null) {
+        if (!privateMode && SearchEngine.isSearchText(text) && history != null) {
             history.recordSearch(text.trim());
             if (home != null) home.refreshRecent(history.recentSearches(5));
         }
@@ -729,17 +765,20 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
         boolean wasHome = home.getVisibility() == View.VISIBLE;
         // 递增页面序列号：作废仍在进行的“回首页”动画，避免它在新页面显示后又把网页隐藏
         final int seq = ++pageSeq;
+        Morph.cancel(home);
         home.animate().cancel();
         home.setVisibility(View.GONE);
         for (WebPageView p : tabs) {
             if (p != page) p.setVisibility(View.GONE);
         }
         // 浏览页每次显示前取消旧动画并复位变换，再重置显示状态
+        Morph.cancel(page);
         page.animate().cancel();
         page.setVisibility(View.VISIBLE);
         page.setAlpha(1f);
         page.setScaleX(1f);
         page.setScaleY(1f);
+        page.setTranslationX(0f);
         home.clearInput();
         lastUrl = url;
         page.resetBar();
@@ -755,10 +794,10 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
         if (wasHome && seq == pageSeq) animatePageEnter();
     }
 
-    /** 首页 → 浏览页：与面板一致的水滴式放大淡入，衔接更自然。 */
+    /** 首页 → 浏览页：仿 iOS 水滴 Q 弹放大淡入，带轻微横向舒展，衔接更自然。 */
     private void animatePageEnter() {
         if (webPage == null) return;
-        Morph.enter(webPage, 0.90f, 320);
+        Morph.enter(webPage, 0.86f, 340);
     }
 
     private void ensureWebPage() {
@@ -776,6 +815,10 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
 
     /** 创建一个新的网页标签（不立即显示）：每个标签拥有独立的 WebView、地址胶囊与回调。 */
     private WebPageView createTab() {
+        return createTab(privateMode);
+    }
+
+    private WebPageView createTab(boolean privateTab) {
         final WebPageView[] holder = new WebPageView[1];
         SecureWebView.Listener wl = newWebListener(holder);
         WebPageView.Listener pl = new WebPageView.Listener() {
@@ -795,6 +838,7 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
             }
         };
         WebPageView page = new WebPageView(this, privacy, wl, pl);
+        page.setPrivate(privateTab);
         holder[0] = page;
         page.setInsets(topInset, bottomInset);
         page.setVisibility(View.GONE);
@@ -820,6 +864,7 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
         }
         WebPageView old = webPage;
         if (old != null) {
+            Morph.cancel(old);
             old.animate().cancel();
             old.setVisibility(View.GONE);
             // 不调用 onPause()：后台标签继续保留 WebView 运行状态，切回或加载新网址时不会卡住
@@ -829,12 +874,14 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
         activeTab = tabs.indexOf(page);
         final int seq = ++pageSeq;
         boolean wasHome = home.getVisibility() == View.VISIBLE;
+        Morph.cancel(home);
         home.animate().cancel();
         home.setVisibility(View.GONE);
         page.setVisibility(View.VISIBLE);
         page.setAlpha(1f);
         page.setScaleX(1f);
         page.setScaleY(1f);
+        page.setTranslationX(0f);
         home.clearInput();
         lastUrl = url;
         theme.setSiteSeed(null);
@@ -864,9 +911,11 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
         // 不等待空白页淡出，立即切回内置首页并隐藏所有网页视图
         ++pageSeq;
         for (WebPageView p : tabs) {
+            Morph.cancel(p);
             p.animate().cancel();
             p.setVisibility(View.GONE);
         }
+        Morph.cancel(home);
         home.animate().cancel();
         home.setVisibility(View.VISIBLE);
         home.setAlpha(1f);
@@ -888,14 +937,18 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
             return;
         }
         WebPageView old = webPage;
+        int oldIndex = activeTab;
         if (old != null) {
+            Morph.cancel(old);
             old.animate().cancel();
             old.setVisibility(View.GONE);
             // 不暂停旧标签的 WebView：它保留渲染进程与页面状态，随时可以无刷新切回
         }
         webPage = target;
         activeTab = index;
-        Morph.enter(target, 0.94f, 240);
+        // 标签左右切换：沿切换方向轻轻滑入 + 弹簧缩放，落定前有一次 Q 弹回弹
+        float dir = (oldIndex >= 0 && index < oldIndex) ? -1f : 1f;
+        Morph.enterFrom(target, 0.88f, dir * Ui.dp(this, 26), 320);
         // 切回后台标签时恢复并强制重绘，避免“切过去白屏，点刷新才加载”
         target.onTabShown();
         String u = target.web().getUrl();
@@ -922,7 +975,13 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
         if (index < 0 || index >= tabs.size()) return;
         WebPageView page = tabs.get(index);
         boolean wasActive = page == webPage;
+        boolean wasPrivate = page.isPrivate();
         destroyPage(index);
+        if (wasPrivate && privateMode && !hasPrivateTab()) {
+            // 无痕标签全部关闭：自动结束无痕会话并清除本次无痕数据
+            exitPrivateMode();
+            return;
+        }
         if (wasActive) {
             if (tabs.isEmpty()) {
                 webPage = null;
@@ -943,6 +1002,7 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
     private void destroyPage(int index) {
         if (index < 0 || index >= tabs.size()) return;
         WebPageView page = tabs.remove(index);
+        Morph.cancel(page);
         try {
             page.web().stopLoading();
             page.web().destroy();
@@ -987,6 +1047,97 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
         return u == null ? "" : u;
     }
 
+    // ================================================================ 私密（无痕）浏览
+
+    public boolean isPrivateMode() {
+        return privateMode;
+    }
+
+    public boolean tabIsPrivate(int index) {
+        return index >= 0 && index < tabs.size() && tabs.get(index).isPrivate();
+    }
+
+    private boolean hasPrivateTab() {
+        for (WebPageView p : tabs) {
+            if (p.isPrivate()) return true;
+        }
+        return false;
+    }
+
+    public void togglePrivateMode() {
+        if (privateMode) exitPrivateMode();
+        else enterPrivateMode();
+    }
+
+    /** 进入私密（无痕）浏览：新建一个隐藏的无痕标签并回到首页等待输入。 */
+    public void enterPrivateMode() {
+        if (privateMode) return;
+        privateMode = true;
+        hideKeyboard();
+        if (sheetHost != null && sheetHost.isShowing()) sheetHost.dismiss();
+        ++pageSeq;
+        Morph.cancel(home);
+        home.animate().cancel();
+        for (WebPageView p : tabs) {
+            Morph.cancel(p);
+            p.animate().cancel();
+            p.setVisibility(View.GONE);
+        }
+        home.setVisibility(View.VISIBLE);
+        home.setAlpha(1f);
+        home.setScaleX(1f);
+        home.setScaleY(1f);
+        home.hideSuggest();
+        home.clearInput();
+        // 预先建好无痕标签：随后从首页搜索 / 输入网址会直接在这个无痕标签里打开，
+        // 不会复用普通标签，也不会写入浏览记录与搜索记录。
+        WebPageView page = createTab(true);
+        webPage = page;
+        activeTab = tabs.indexOf(page);
+        lastUrl = null;
+        theme.setSiteSeed(null);
+        home.setPrivateMode(true);
+        refreshHome();
+        updateTabChrome();
+        Morph.enter(home, 0.88f, 300);
+        toast("已进入无痕浏览：不保存历史，退出时清除数据");
+    }
+
+    /** 退出私密（无痕）浏览：关闭全部无痕标签并清除 Cookie / 缓存 / 本地存储 / 历史。 */
+    public void exitPrivateMode() {
+        if (!privateMode) return;
+        privateMode = false;
+        hideKeyboard();
+        if (sheetHost != null && sheetHost.isShowing()) sheetHost.dismiss();
+        ++pageSeq;
+        WebPageView firstPrivate = null;
+        for (WebPageView p : tabs) {
+            if (p.isPrivate()) {
+                firstPrivate = p;
+                break;
+            }
+        }
+        PrivacyPolicy.wipeWebData(this, firstPrivate == null ? null : firstPrivate.web());
+        for (int i = tabs.size() - 1; i >= 0; i--) {
+            if (tabs.get(i).isPrivate()) destroyPage(i);
+        }
+        lastUrl = null;
+        home.setPrivateMode(false);
+        if (webPage == null) {
+            if (!tabs.isEmpty()) {
+                activeTab = 0;
+                home.setVisibility(View.GONE);
+                switchTab(0);
+            } else {
+                activeTab = -1;
+                goHome();
+            }
+        }
+        refreshHome();
+        updateTabChrome();
+        toast("已退出无痕浏览，已清除无痕数据");
+    }
+
     /** 页面切换序列号：回首页动画结束时只有序列号未变（期间没有打开新页面）才隐藏浏览页。 */
     private int pageSeq;
 
@@ -1005,7 +1156,7 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
         final int seq = ++pageSeq;
         if (webPage != null) {
             final WebPageView leaving = webPage;
-            Morph.exit(leaving, 0.94f, 200, () -> {
+            Morph.exit(leaving, 0.90f, 220, () -> {
                 if (seq == pageSeq && webPage == leaving
                         && home.getVisibility() == View.VISIBLE) {
                     leaving.setVisibility(View.GONE);
@@ -1017,7 +1168,7 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
         if (!wasHome) {
             // 回首页时不要自动展开最近搜索建议（需要点击搜索框才展开）
             home.hideSuggest();
-            Morph.enter(home, 0.90f, 280);
+            Morph.enter(home, 0.86f, 320);
         } else {
             home.setVisibility(View.VISIBLE);
         }
@@ -1123,6 +1274,7 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
         int idx = tabs.indexOf(page);
         if (idx < 0) return;
         boolean wasActive = page == webPage;
+        boolean wasPrivate = page.isPrivate();
         String url = page.web().getUrl();
         if (url == null || url.isEmpty()) url = lastUrl;
         try {
@@ -1135,7 +1287,7 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
             webPage = null;
             activeTab = -1;
         }
-        WebPageView np = createTab();
+        WebPageView np = createTab(wasPrivate);
         tabs.remove(np);
         tabs.add(Math.min(idx, tabs.size()), np);
         if (wasActive) {
@@ -1497,7 +1649,8 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
                 if (page == null) return;
                 if (url != null) page.updateAddress(url);
                 page.refreshChrome();
-                if (url != null && (url.startsWith("http://") || url.startsWith("https://")) && history != null) {
+                if (!page.isPrivate() && url != null
+                        && (url.startsWith("http://") || url.startsWith("https://")) && history != null) {
                     history.recordVisit(title, url);
                     if (active() && home != null) {
                         // 活跃标签访问完成后，同步刷新首页的最近访问（如果首页正显示）
@@ -1518,8 +1671,9 @@ public class MainActivity extends Activity implements ThemeManager.Listener, The
                     u = page.web().getUrl();
                 } catch (Throwable ignored) {
                 }
-                // 有些站点标题晚于 onPageFinished 才返回：补记一次（按 URL 去重并更新标题）
-                if (u != null && (u.startsWith("http://") || u.startsWith("https://")) && history != null) {
+                // 有些站点标题晚于 onPageFinished 才返回：补记一次（按 URL 去重并更新标题）；无痕标签不记录
+                if (!page.isPrivate() && u != null
+                        && (u.startsWith("http://") || u.startsWith("https://")) && history != null) {
                     history.recordVisit(title, u);
                 }
             }

@@ -67,6 +67,13 @@ public class WebPageView extends FrameLayout {
     private float scrolledDown, scrolledUp;
     private int lastScrollY;
     private boolean pillGlassPending;
+    private int pillGlassFrame;
+    /** 无痕标签：地址胶囊显示无痕图标，不写入历史 / 搜索记录，退出无痕会话时统一清理。 */
+    private boolean privateTab;
+    private String lastAddrDisplay;
+    private boolean lastAddrHttps;
+    private boolean lastAddrPrivate;
+    private MonetPalette lastAddrPalette;
 
     public WebPageView(Context c, PrivacyPolicy policy, SecureWebView.Listener webListener, Listener listener) {
         super(c);
@@ -90,6 +97,9 @@ public class WebPageView extends FrameLayout {
 
         // 悬浮在网页之上的地址胶囊（不是单独一栏）：更窄、更矮、略高一点，保持胶囊形
         pill = GlassKit.pill(c);
+        pillGlassSettle = () -> {
+            if (pill != null && pill.getVisibility() == VISIBLE) pill.invalidate();
+        };
         pill.setClickable(true);
         pillLp = new FrameLayout.LayoutParams(Ui.dp(c, 240), Ui.dp(c, 44),
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -194,18 +204,44 @@ public class WebPageView extends FrameLayout {
         });
     }
 
+    /** 停止滚动后补画最后一帧，保证胶囊里的背景画面与最终滚动位置一致。 */
+    private final Runnable pillGlassSettle;
+
     /**
-     * 滚动时按帧合并重采样地址胶囊玻璃：同一帧内的多次滚动事件只触发一次 invalidate，
-     * 在下一帧（VSYNC）重绘，不再人为限制到 60ms（约 16fps），最高可跟随 60fps。
+     * 滚动时按帧合并重采样地址胶囊玻璃：同一帧内的多次滚动事件只触发一次，
+     * 并每两帧真正重采样一次（约 30fps）——地址胶囊要抓取整个 WebView 画面做模糊，
+     * 滚动时每帧采样会明显掉帧；停止滚动 90ms 后再补画一帧最终画面。
      */
     private void refreshPillGlass() {
-        if (pill == null || pill.getVisibility() != VISIBLE || pillGlassPending) return;
-        pillGlassPending = true;
-        pill.postOnAnimation(() -> {
-            pillGlassPending = false;
-            if (pill == null || pill.getVisibility() != VISIBLE) return;
-            pill.invalidate();
-        });
+        if (pill == null || pill.getVisibility() != VISIBLE) return;
+        if (!pillGlassPending) {
+            pillGlassPending = true;
+            pill.postOnAnimation(() -> {
+                pillGlassPending = false;
+                if (pill == null || pill.getVisibility() != VISIBLE) return;
+                pillGlassFrame++;
+                if ((pillGlassFrame & 1) == 0) pill.invalidate();
+            });
+        }
+        pill.removeCallbacks(pillGlassSettle);
+        pill.postDelayed(pillGlassSettle, 90);
+    }
+
+    /** 是否为无痕标签。 */
+    public boolean isPrivate() {
+        return privateTab;
+    }
+
+    /** 设置无痕标签（地址胶囊图标与无障碍描述同步变化）。 */
+    public void setPrivate(boolean on) {
+        if (privateTab == on) return;
+        privateTab = on;
+        String u = "";
+        try {
+            u = web.getUrl();
+        } catch (Throwable ignored) {
+        }
+        updateAddress(u == null ? "" : u);
     }
 
     public SecureWebView web() {
@@ -431,7 +467,7 @@ public class WebPageView extends FrameLayout {
         }
     }
 
-    /** 更新底部网址胶囊显示（域名 + 安全状态图标）。 */
+    /** 更新底部网址胶囊显示（域名 + 安全 / 无痕状态图标）；内容未变时跳过，避免无谓重绘。 */
     public void updateAddress(String url) {
         String display = url == null ? "" : url;
         boolean https = false;
@@ -445,12 +481,28 @@ public class WebPageView extends FrameLayout {
             } catch (Exception ignored) {
             }
         }
+        MonetPalette p = ThemeManager.get(getContext()).palette();
+        if (display.equals(lastAddrDisplay) && https == lastAddrHttps
+                && privateTab == lastAddrPrivate && p == lastAddrPalette) {
+            return;
+        }
+        lastAddrDisplay = display;
+        lastAddrHttps = https;
+        lastAddrPrivate = privateTab;
+        lastAddrPalette = p;
         addr.setText(display);
-        int role = https ? Ui.ROLE_ACCENT : Ui.ROLE_MUTED;
-        stateIcon.setImageResource(https ? R.drawable.ic_lock : R.drawable.ic_globe);
-        stateIcon.setTag(R.id.tag_role, role);
-        stateIcon.setColorFilter(Ui.colorFor(role, ThemeManager.get(getContext()).palette()));
-        pill.setContentDescription("地址栏：" + display + "，单击打开工具栏，双击收起到下边");
+        if (privateTab) {
+            stateIcon.setImageResource(R.drawable.ic_incognito);
+            stateIcon.setTag(R.id.tag_role, Ui.ROLE_ACCENT);
+            stateIcon.setColorFilter(Ui.colorFor(Ui.ROLE_ACCENT, p));
+        } else {
+            int role = https ? Ui.ROLE_ACCENT : Ui.ROLE_MUTED;
+            stateIcon.setImageResource(https ? R.drawable.ic_lock : R.drawable.ic_globe);
+            stateIcon.setTag(R.id.tag_role, role);
+            stateIcon.setColorFilter(Ui.colorFor(role, p));
+        }
+        pill.setContentDescription((privateTab ? "无痕地址栏：" : "地址栏：") + display
+                + "，单击打开工具栏，双击收起到下边");
     }
 
     /** 页面底色跟随全局深浅色（浅色纯白、深色用主题表面色），避免深色模式下加载时闪白。 */
@@ -480,6 +532,7 @@ public class WebPageView extends FrameLayout {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        if (pill != null) pill.removeCallbacks(pillGlassSettle);
         try {
             web.stopLoading();
         } catch (Throwable ignored) {

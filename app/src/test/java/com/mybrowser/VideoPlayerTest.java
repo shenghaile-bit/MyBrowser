@@ -912,4 +912,22 @@ public class VideoPlayerTest {
             new PlayerSettings(c).setUiScale(1f);
         }
     }
+
+    @Test
+    public void morph_springCurveHasBoundedOvershootAndSettles() {
+        assertEquals("弹簧起点应为 0", 0f, Morph.spring(0f), 0.0005f);
+        assertEquals("弹簧终点应稳定在 1", 1f, Morph.spring(1f), 0.0005f);
+        float max = 0f;
+        float min = 1f;
+        for (int i = 1; i <= 100; i++) {
+            float v = Morph.spring(i / 100f);
+            assertTrue("弹簧进度不应为负：t=" + i, v >= 0f);
+            max = Math.max(max, v);
+            if (i > 50) min = Math.min(min, v);
+        }
+        assertTrue("Q 弹曲线应有明显过冲，实际最大 " + max, max > 1.03f && max < 1.10f);
+        assertTrue("过冲后应轻微回落收敛，实际最小 " + min, min < 1.001f && min > 0.97f);
+        assertTrue("前段应快速到位，t=0.3 时实际 " + Morph.spring(0.3f),
+                Morph.spring(0.3f) > 0.95f);
+    }
 }

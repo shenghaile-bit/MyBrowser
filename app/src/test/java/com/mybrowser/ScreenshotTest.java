@@ -98,6 +98,18 @@ public class ScreenshotTest {
         settle(act);
         shot(act, "01_home_light");
 
+        // 私密（无痕）浏览：首页无痕徽标与无痕工具箱
+        act.enterPrivateMode();
+        settle(act);
+        shot(act, "01b_home_private");
+        act.openAddressSheet();
+        settle(act);
+        shot(act, "01c_private_sheet");
+        act.dismissSheet();
+        settle(act);
+        act.exitPrivateMode();
+        settle(act);
+
         // ---- 独立的设置二级界面 ----
         ActivityController<SettingsActivity> sc = Robolectric.buildActivity(SettingsActivity.class);
         SettingsActivity settings = sc.setup().get();

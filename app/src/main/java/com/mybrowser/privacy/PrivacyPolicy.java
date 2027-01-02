@@ -54,6 +54,11 @@ public final class PrivacyPolicy {
         load();
     }
 
+    /** 重新从偏好加载（设置页修改隐私开关后，主界面回到前台时同步）。 */
+    public void reload() {
+        load();
+    }
+
     private void load() {
         ephemeral = prefs.bool("ephemeral", ephemeral);
         blockWebRtc = prefs.bool("webrtc", blockWebRtc);

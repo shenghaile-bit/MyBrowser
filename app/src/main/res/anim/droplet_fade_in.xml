@@ -1,6 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 被上层页面覆盖的界面重新出现时：只做轻微淡入，避免抢戏 -->
-<alpha xmlns:android="http://schemas.android.com/apk/res/android"
-    android:duration="220"
-    android:fromAlpha="0.0"
-    android:toAlpha="1.0" />
+<!-- 被上层页面覆盖的界面重新出现时：轻微放大淡入，与 Q 弹水滴节奏一致 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="260"
+    android:interpolator="@android:anim/decelerate_interpolator">
+    <scale
+        android:fromXScale="0.97"
+        android:fromYScale="0.97"
+        android:toXScale="1.0"
+        android:toYScale="1.0"
+        android:pivotX="50%"
+        android:pivotY="50%" />
+    <alpha
+        android:fromAlpha="0.0"
+        android:toAlpha="1.0" />
+</set>
